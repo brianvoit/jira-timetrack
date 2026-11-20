@@ -188,6 +188,29 @@
       els.dot.addEventListener('click', () => setMinimized(false));
       els.cancel.addEventListener('click', () => hideChooser());
       document.documentElement.appendChild(host);
+
+      // Typing in the panel's search box must not trigger the page's keyboard shortcuts
+      // (Gmail's c / e / #, Jira's c / a …). The page only sees the panel's outer element,
+      // not a text field, so it would treat each key as a shortcut. Key events typed into
+      // the panel's fields are stopped at the window, before the page's handlers; the
+      // keystroke itself still types. Shortcuts anywhere else on the page are untouched.
+      // From outside a closed shadow root the event's target is the panel itself, so ask the
+      // shadow root which of its elements has focus.
+      const fromPanelField = e => e.composedPath?.()[0] === host &&
+        !!root.activeElement?.matches?.('input, textarea, [contenteditable=""], [contenteditable="true"]');
+      ['keydown', 'keypress', 'keyup'].forEach(type => window.addEventListener(type, (e) => {
+        if (!fromPanelField(e)) return;
+        e.stopImmediatePropagation();
+        if (type === 'keydown' && e.key === 'Enter' && chooser) { e.preventDefault(); confirmChoice(); }
+        if (type === 'keydown' && e.key === 'Escape') { e.preventDefault(); hideChooser(); }
+        if (type === 'keydown' && chooser && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          e.preventDefault();
+          const ids = chooser.visible || [];
+          const i = ids.indexOf(chooser.selected) + (e.key === 'ArrowDown' ? 1 : -1);
+          if (ids.length) { chooser.selected = ids[Math.max(0, Math.min(ids.length - 1, i))]; renderList(); }
+          els.list.querySelector('.opt.sel')?.scrollIntoView({ block: 'nearest' });
+        }
+      }, true));
       browser.storage.local.get('widgetMinimized').then(s => { if (!compact()) setMinimized(!!s.widgetMinimized, false); });
     }
 
@@ -380,6 +403,9 @@
       const items = (pool || [])
         .filter(p => !q || `${p.name} ${p.client} ${p.parents.join(' ')}`.toLowerCase().includes(q))
         .slice(0, 60);
+      // Keep the highlight on a visible timer, so Enter picks what the search shows.
+      if (items.length && !items.some(p => p.id === chooser.selected)) chooser.selected = items[0].id;
+      chooser.visible = items.map(p => p.id);
       els.list.textContent = '';
       items.forEach(p => {
         const o = document.createElement('label');
