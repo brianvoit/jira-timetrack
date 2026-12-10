@@ -130,8 +130,22 @@
     if (msg.type === 'WIDGET_START') { widget.start({ note: msg.note }); return Promise.resolve({ ok: true }); }
   });
 
+  // ── Copy task (lib/jira-copy.js) ──────────────────────────────
+  // A copy button in the issue header; if the header can't be found, the floating panel gets one.
+  let copyPlaced = false;
+  JiraCopy.init({ fetch: pageFetch, base: jiraBase, notify: (text, kind) => widget.notify(text, kind) });
+  const placeCopy = () => { try { copyPlaced = JiraCopy.ensure(); } catch { copyPlaced = false; } };
+  placeCopy();
+  setInterval(placeCopy, 1000);
+
   // ── The Start timer button (shared widget, lib/widget.js) ─────
   const widget = TimerWidget.createWidget({
+    extraButton: {
+      title: JiraCopy.TITLE,
+      init: btn => JiraCopy.decorate(btn),
+      onClick: btn => JiraCopy.copyFrom(btn, JiraUrl.issueKeyFromUrl(location.href)),
+      visible: () => !copyPlaced && !!JiraUrl.issueKeyFromUrl(location.href),
+    },
     currentKey: () => JiraUrl.issueKeyFromUrl(location.href),
     label: key => key,
     read: async () => {

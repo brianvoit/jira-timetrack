@@ -201,6 +201,18 @@ async function emailSent(threadId) {
   return { paused: true, status: recordStatus(after), emailEntries: await getEmailEntries() };
 }
 
+// Copy text for a content script whose click permission lapsed while it fetched (Jira copy task).
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(String(text)); return { ok: true }; } catch { /* fall back */ }
+  const ta = document.createElement('textarea');
+  ta.value = String(text);
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  return { ok };
+}
+
 // Pause one running entry (Gmail's round timer button, clicked while running).
 async function pauseTimer(entryId) {
   const timers = await PM.getTimers();
@@ -560,6 +572,7 @@ browser.runtime.onMessage.addListener((msg) => {
     PM_START_EMAIL: () => startEmailTimer(msg.email, { projectId: msg.projectId, note: msg.note }),
     PM_EMAIL_SENT:  () => emailSent(msg.threadId),
     PM_PAUSE:       () => pauseTimer(msg.entryId),
+    COPY_TEXT:      () => copyText(msg.text),
     PM_SWITCH:      () => switchProject(msg.entryId, msg.projectId, msg.remember),
     PM_PROJECTS:    () => PM.getProjects({ force: !!msg.force }).then(projects => ({ projects })),
     PM_OPEN:        () => browser.tabs.create({ url: `${PM.ORIGIN}/system/` }).then(() => ({})),

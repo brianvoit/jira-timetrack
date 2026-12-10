@@ -7,6 +7,8 @@
 //   startMessage(payload, opts)  → runtime message that starts the timer ({ projectId?, note? } in opts)
 //   runningFor(status, key, ctx) → the running PM timer for this key, or null (ctx = extras from background)
 //   remember(payload)            → what the background should remember when the user changes the timer
+//   extraButton                  → optional { title, init(btn), onClick(btn), visible() } — an icon button
+//                                  next to Minimize (Jira: copy task, when the page header has no spot)
 //   compact()                    → optional; true = the page has its own start button (Gmail's reply row),
 //                                  so the panel only pops up for messages and the timer picker
 // }
@@ -158,6 +160,7 @@
         <div class="row">
           <span class="title">PM timer</span>
           <button class="start">▶ Start timer</button>
+          <button class="icon extra hidden"></button>
           <button class="icon min-btn" title="Minimize">–</button>
         </div>
         <div class="meta"></div>
@@ -180,8 +183,14 @@
         box: q('.box'), full: q('.full'), dot: q('.dot'), start: q('.full .start'), min: q('.min-btn'),
         meta: q('.meta'), msg: q('.msg'), choose: q('.choose'), reason: q('.reason'),
         search: q('input[type=search]'), list: q('.list'), confirm: q('.confirm'), cancel: q('.cancel'),
+        extra: q('.extra'),
       };
       els.start.addEventListener('click', () => start());
+      if (adapter.extraButton) {
+        els.extra.title = adapter.extraButton.title || '';
+        adapter.extraButton.init?.(els.extra);
+        els.extra.addEventListener('click', () => adapter.extraButton.onClick(els.extra));
+      }
       els.min.addEventListener('click', () => (compact() ? close() : setMinimized(true)));
       els.box.addEventListener('mouseenter', () => clearTimeout(hideTimer));
       els.box.addEventListener('mouseleave', () => scheduleHide(4000));
@@ -441,6 +450,7 @@
     // Show when something is open, hide otherwise; Jira and Gmail change URLs without reloading.
     function sync() {
       const key = adapter.currentKey();
+      if (els) els.extra.classList.toggle('hidden', !adapter.extraButton?.visible?.());
       if (key === currentKey) { updateVisibility(); return; }
       currentKey = key;
       if (!host) { if (!key) return; build(); refreshStatus(); }

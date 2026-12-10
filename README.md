@@ -37,6 +37,7 @@ jira-timetrack/
 │   │   ├── jira.js           # URL → issue key (single source of truth)
 │   │   ├── ai.js             # Gemini / Claude calls, note + project best-fit
 │   │   ├── pm.js             # pm.plaudit.com client (Timers page, project tree)
+│   │   ├── jira-copy.js      # Jira "Copy task": the whole issue as Markdown for Claude
 │   │   └── widget.js         # the floating Start timer panel (Jira; Gmail shows it only for messages)
 │   └── icons/
 │       ├── icon48.png
@@ -127,6 +128,10 @@ Future updates are delivered automatically — Firefox polls `updates.json` and 
    running before then is paused (PM's Pause button) once today's total reaches your daily goal, with a warning 5 minutes
    ahead. Click the warning to keep it running tonight. Timers you start after 5:00 are left alone. A timer still
    running from a past day is paused as soon as Firefox sees it, and the notification says how much to trim in PM.
+10. **Copy a Jira task for Claude:** the copy icon in the issue header (left of ⋯ on boards; before Share/Export
+   on issue pages) copies the whole task as Markdown — title and link, description, Smart Checklist, sub-tasks,
+   linked issues (with a short excerpt of each), web links, attachments (names and links) and every comment,
+   oldest first. Read from Jira as you; it only goes to your clipboard.
 
 ---
 
