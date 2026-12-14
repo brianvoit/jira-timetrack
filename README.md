@@ -105,7 +105,7 @@ Future updates are delivered automatically — Firefox polls `updates.json` and 
    - **Gemini:** key at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
    - **Claude:** key at [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys)
 3. Open a Jira issue and start its timer. On boards, click the stopwatch in the filter bar at the top, between copy link
-   and expand/contract (green while timing; click again to pause; hover for today's hours). On issue pages, click
+   and expand/contract (while timing it turns green and shows the entry's time today, e.g. `1:05`; click again to pause; hover for the day's total). On issue pages, click
    **▶ Start timer** (bottom-right). **▶ Start PM timer** in the popup lets you edit the note first.
 4. The toolbar badge shows the running timer's elapsed time, or **!** if a timer has been running too long.
 5. The popup's **Today** panel shows hours logged today (every timer, billable or not) against your daily goal (default 6.5 h, set in **···**)

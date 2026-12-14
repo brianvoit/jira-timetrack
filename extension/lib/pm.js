@@ -267,9 +267,13 @@
     const running = timers.entries.filter(e => e.running).map(e => {
       const open = e.segments.find(s => !s.stop);
       const startedAt = open ? parseLocalDate(open.start).getTime() : null;
+      // Time already on this entry today from earlier, stopped stretches (paused and resumed).
+      const doneTodayMs = e.segments.reduce((sum, s) => (s.stop
+        ? sum + Math.max(0, parseLocalDate(s.stop).getTime() - Math.max(parseLocalDate(s.start).getTime(), midnight.getTime()))
+        : sum), 0);
       return {
         id: e.id, projectId: e.projectId, projectName: e.projectName, client: e.client, note: e.note,
-        startedAt,
+        startedAt, doneTodayMs,
         runaway: !!startedAt && (now - startedAt > 4 * 3600e3 || startedAt < midnight.getTime()),
       };
     });

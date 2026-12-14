@@ -184,7 +184,7 @@
     s.margin = '0';
     const b = timerBtn.host.getBoundingClientRect();
     const fix = have => `${Math.max(0, Math.min(24, Math.round(gap - have)))}px`;
-    s.marginLeft = fix(b.left - r.right);
+    s.marginLeft = fix(b.left - link.getBoundingClientRect().right); // measured again: sizing the button moved it
     if (toggle) s.marginRight = fix(toggle.getBoundingClientRect().left - b.right);
   }
 
@@ -200,6 +200,7 @@
         className: 'jira-time-helper-header',
         what: s => s.key,
         hint: 'Open a task to start its PM timer',
+        showTime: true,
         css: HEADER_CSS,
       });
     }
@@ -208,21 +209,40 @@
     const gap = next.toggle ? next.toggle.getBoundingClientRect().left - link.getBoundingClientRect().right : 8;
     // Beside expand/contract if it's part of the bar's line-up, else directly after copy link.
     const tries = [next.toggle && (() => next.toggle.before(timerBtn.host)), () => link.after(timerBtn.host)].filter(Boolean);
-    for (const put of tries) {
-      put();
-      matchHeader(next, gap);
-      if (sitsRight(next)) { spot = next; headerSeen = Date.now(); return; }
+    // With the running time first; if the bar is too narrow for that, the icon alone.
+    for (const iconOnly of [false, true]) {
+      timerBtn.setIconOnly(iconOnly);
+      for (const put of tries) {
+        put();
+        matchHeader(next, gap);
+        if (sitsRight(next)) { spot = next; headerSeen = Date.now(); return; }
+      }
     }
     timerBtn.host.remove(); // no clean spot: the floating panel comes back
   }
 
+  // A resized window may have room for the time again.
+  window.addEventListener('resize', () => { spot = null; });
+
   const HEADER_CSS = `
     :host { flex: none; }
-    button { background: transparent; border-radius: 6px; transition: background-color 120ms, color 120ms; }
+    button {
+      --pad: calc((var(--size) - var(--icon, 16px)) / 2);
+      display: inline-flex; align-items: center; justify-content: flex-end; width: auto; padding: 0 var(--pad);
+      background: transparent; border-radius: 6px; transition: background-color 120ms, color 120ms;
+    }
     button:hover:not(.off) { filter: none; background: color-mix(in srgb, currentColor 10%, transparent); }
-    svg { width: var(--icon, 16px); height: var(--icon, 16px); }
-    button.running { background: #28b04b; box-shadow: none; }
-    button.running:hover { background: #1f9a3f; }`;
+    svg { flex: none; width: var(--icon, 16px); height: var(--icon, 16px); }
+    button.running { background: #1a7f37; box-shadow: none; }
+    button.running:hover:not(.off) { background: #166b2e; }
+    /* Running: the green shape grows to the left to show the time, "1:05". */
+    .time {
+      display: block; max-width: 0; overflow: hidden; white-space: nowrap;
+      font: 500 13px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-variant-numeric: tabular-nums;
+      transition: max-width 250ms ease, margin 250ms ease;
+    }
+    button.timed .time { max-width: 60px; margin: 0 5px 0 3px; }
+    @media (prefers-reduced-motion: reduce) { .time { transition: none; } }`;
 
   // ── The Start timer button (shared widget, lib/widget.js) ─────
   const widget = TimerWidget.createWidget({
@@ -258,6 +278,7 @@
     const tick = () => {
       try { if (JiraUrl.isBoardUrl(location.href)) placeTimer(); } catch { /* corner panel takes over */ }
       widget.sync();
+      timerBtn?.paint();
     };
     tick();
     setInterval(tick, 1000);

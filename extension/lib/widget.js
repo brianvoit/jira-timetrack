@@ -142,7 +142,7 @@
     button:active { transform: translateY(1px); }
     button:focus-visible { outline: 2px solid var(--fg, #0b57d0); outline-offset: 2px; }
     svg { width: 55%; height: 55%; }
-    .pause { display: none; }
+    .pause, .time { display: none; }
     button.running { background: #28b04b; color: #fff; border-color: transparent; box-shadow: 0 0 0 3px rgba(40, 176, 75, .25); }
     button.running:hover .watch { display: none; }
     button.running:hover .pause { display: block; }
@@ -156,18 +156,31 @@
     return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
   };
 
+  // Time on a running entry today: earlier stretches plus the one running now.
+  function todayMs(running) {
+    if (!running?.startedAt) return null;
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    return (running.doneTodayMs || 0) + Math.max(0, Date.now() - Math.max(running.startedAt, midnight));
+  }
+  const fmtClock = ms => {
+    const m = Math.floor(ms / 60000);
+    return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  };
+
   // The small stopwatch button that sits in the page's own UI (Gmail's reply row, Jira's board
   // header). Starts the timer; while it runs the button is green and a click pauses it.
   // The page script places `host` and sets its --size / --bg / --fg … to match the neighbours.
+  // Returns { host, btn, paint, setIconOnly }; call paint() regularly to keep the time current.
+  //   showTime → while running, show the entry's time today (H:MM) left of the icon
   //   what(state) → "this email" / "KEYHOLE-117", or null when nothing is open (button is dimmed)
-  function createButton(widget, { className, what, css = '', hint = '' }) {
+  function createButton(widget, { className, what, css = '', hint = '', showTime = false }) {
     const host = document.createElement('span');
     host.className = className;
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = BUTTON_STYLE + css;
     const tpl = document.createElement('template');
-    tpl.innerHTML = `<button type="button">
+    tpl.innerHTML = `<button type="button"><span class="time"></span>
       <svg class="watch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="14" r="8"/><path d="M12 10v4l2.5 2"/><path d="M10 2h4"/><path d="M19 6l-1.5 1.5"/>
       </svg>
@@ -175,19 +188,25 @@
     </button>`;
     root.append(style, tpl.content);
     const btn = root.querySelector('button');
+    const time = root.querySelector('.time');
     let state = { key: null, busy: false, running: null };
+    let iconOnly = false;
     function paint() {
       const { busy, running, today, goal } = state;
       const name = what(state);
+      const ms = todayMs(running);
+      const timed = showTime && !iconOnly && !busy && ms != null;
+      if (timed && time.textContent !== fmtClock(ms)) time.textContent = fmtClock(ms); // kept while it folds away
+      btn.classList.toggle('timed', timed);
       btn.classList.toggle('running', !!running && !busy);
       btn.classList.toggle('busy', busy);
       btn.classList.toggle('off', !name && !busy);
       btn.setAttribute('aria-disabled', String(!name));
       const label = busy ? 'Working…'
-        : running ? `PM timer running${running.startedAt ? ` · ${fmtElapsed(Date.now() - running.startedAt)}` : ''} — click to pause`
+        : running ? `PM timer running${ms != null ? ` · ${fmtElapsed(ms)} today` : ''} — click to pause`
         : name ? `Start PM timer for ${name}` : hint;
-      btn.title = today == null ? label : `${label}\nToday: ${today.toFixed(1)} / ${goal} h`;
-      btn.setAttribute('aria-label', label);
+      const title = today == null ? label : `${label}\nAll timers today: ${today.toFixed(1)} / ${goal} h`;
+      if (btn.title !== title) { btn.title = title; btn.setAttribute('aria-label', label); }
     }
     btn.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation(); // keep the page from treating it as its own click
@@ -196,7 +215,8 @@
     });
     btn.addEventListener('mouseenter', paint);
     widget.onChange(s => { state = s; paint(); });
-    return { host, btn };
+    const setIconOnly = (on) => { iconOnly = on; paint(); };
+    return { host, btn, paint, setIconOnly };
   }
 
   function createWidget(adapter) {
@@ -378,7 +398,7 @@
 
       const label = currentKey ? adapter.label(currentKey) : '';
       if (here) {
-        els.start.textContent = `● Timing ${label} · ${here.startedAt ? fmtElapsed(Date.now() - here.startedAt) : ''}`;
+        els.start.textContent = `● Timing ${label} · ${here.startedAt ? fmtElapsed(todayMs(here)) : ''}`;
         els.start.classList.add('running');
       } else if (!busy) {
         els.start.textContent = `▶ Start timer${label ? ` · ${label}` : ''}`;
