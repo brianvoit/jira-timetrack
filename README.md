@@ -30,7 +30,7 @@ jira-timetrack/
 ├── extension/
 │   ├── manifest.json
 │   ├── background.js         # PM timer flow, toolbar badge
-│   ├── content.js            # Jira: reads the issue (REST API), "Start timer" button
+│   ├── content.js            # Jira: reads the issue (REST API), timer button in the board's filter bar
 │   ├── gmail.js              # Gmail: reads the open thread, round timer button in the reply row, pause on send
 │   ├── popup.html / popup.js # AI note, copy, Today panel, settings
 │   ├── lib/
@@ -38,7 +38,7 @@ jira-timetrack/
 │   │   ├── ai.js             # Gemini / Claude calls, note + project best-fit
 │   │   ├── pm.js             # pm.plaudit.com client (Timers page, project tree)
 │   │   ├── jira-copy.js      # Jira "Copy task": the whole issue as Markdown for Claude
-│   │   └── widget.js         # the floating Start timer panel (Jira; Gmail shows it only for messages)
+│   │   └── widget.js         # the timer panel and the stopwatch button that Jira boards and Gmail share
 │   └── icons/
 │       ├── icon48.png
 │       └── icon96.png
@@ -104,8 +104,9 @@ Future updates are delivered automatically — Firefox polls `updates.json` and 
 2. First time: click the toolbar icon → **···** and add an AI key
    - **Gemini:** key at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
    - **Claude:** key at [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys)
-3. Open a Jira issue and click **▶ Start timer** (bottom-right of the page), or **▶ Start PM timer** in the popup
-   (the popup lets you edit the note first).
+3. Open a Jira issue and start its timer. On boards, click the stopwatch in the filter bar at the top, between copy link
+   and expand/contract (green while timing; click again to pause; hover for today's hours). On issue pages, click
+   **▶ Start timer** (bottom-right). **▶ Start PM timer** in the popup lets you edit the note first.
 4. The toolbar badge shows the running timer's elapsed time, or **!** if a timer has been running too long.
 5. The popup's **Today** panel shows hours logged today (every timer, billable or not) against your daily goal (default 6.5 h, set in **···**)
    and flags runaway timers and entries without notes.

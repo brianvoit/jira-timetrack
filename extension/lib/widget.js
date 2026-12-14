@@ -9,11 +9,13 @@
 //   remember(payload)            → what the background should remember when the user changes the timer
 //   extraButton                  → optional { title, init(btn), onClick(btn), visible() } — an icon button
 //                                  next to Minimize (Jira: copy task, when the page header has no spot)
-//   compact()                    → optional; true = the page has its own start button (Gmail's reply row),
-//                                  so the panel only pops up for messages and the timer picker
+//   compact()                    → optional; true = the page has its own start button (Gmail's reply row,
+//                                  Jira's board header), so the panel only pops up for messages and the picker
+//   anchor()                     → optional; element the compact panel opens under (default: bottom-right corner)
 // }
 // Returns { sync, start, pause, refreshStatus, notify, onChange(cb) } — onChange gets
-// { key, busy, running } whenever the state changes, for a page-native button.
+// { key, busy, running, today, goal } whenever the state changes. createButton(widget, …) is
+// the page-native stopwatch button that uses it.
 (() => {
   if (globalThis.TimerWidget) return;
 
@@ -128,14 +130,79 @@
     .box.compact .meta { padding-bottom: 8px; }`;
 
 
+  const BUTTON_STYLE = `
+    :host { all: initial; display: inline-flex; vertical-align: middle; }
+    button {
+      box-sizing: border-box; display: grid; place-items: center; padding: 0; margin: 0; cursor: pointer;
+      width: var(--size, 36px); height: var(--size, 36px); border-radius: 50%;
+      background: var(--bg, #e8f0fe); color: var(--fg, #0b57d0); border: var(--border, 0); box-shadow: var(--shadow, none);
+      transition: background-color 150ms, color 150ms, box-shadow 150ms, filter 120ms;
+    }
+    button:hover { filter: brightness(.95); }
+    button:active { transform: translateY(1px); }
+    button:focus-visible { outline: 2px solid var(--fg, #0b57d0); outline-offset: 2px; }
+    svg { width: 55%; height: 55%; }
+    .pause { display: none; }
+    button.running { background: #28b04b; color: #fff; border-color: transparent; box-shadow: 0 0 0 3px rgba(40, 176, 75, .25); }
+    button.running:hover .watch { display: none; }
+    button.running:hover .pause { display: block; }
+    button.busy { cursor: progress; }
+    button.off { opacity: .4; cursor: default; }
+    button.busy .watch { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }`;
+
+  const fmtElapsed = ms => {
+    const m = Math.max(0, Math.floor(ms / 60000));
+    return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  };
+
+  // The small stopwatch button that sits in the page's own UI (Gmail's reply row, Jira's board
+  // header). Starts the timer; while it runs the button is green and a click pauses it.
+  // The page script places `host` and sets its --size / --bg / --fg … to match the neighbours.
+  //   what(state) → "this email" / "KEYHOLE-117", or null when nothing is open (button is dimmed)
+  function createButton(widget, { className, what, css = '', hint = '' }) {
+    const host = document.createElement('span');
+    host.className = className;
+    const root = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = BUTTON_STYLE + css;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = `<button type="button">
+      <svg class="watch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="14" r="8"/><path d="M12 10v4l2.5 2"/><path d="M10 2h4"/><path d="M19 6l-1.5 1.5"/>
+      </svg>
+      <svg class="pause" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/></svg>
+    </button>`;
+    root.append(style, tpl.content);
+    const btn = root.querySelector('button');
+    let state = { key: null, busy: false, running: null };
+    function paint() {
+      const { busy, running, today, goal } = state;
+      const name = what(state);
+      btn.classList.toggle('running', !!running && !busy);
+      btn.classList.toggle('busy', busy);
+      btn.classList.toggle('off', !name && !busy);
+      btn.setAttribute('aria-disabled', String(!name));
+      const label = busy ? 'Working…'
+        : running ? `PM timer running${running.startedAt ? ` · ${fmtElapsed(Date.now() - running.startedAt)}` : ''} — click to pause`
+        : name ? `Start PM timer for ${name}` : hint;
+      btn.title = today == null ? label : `${label}\nToday: ${today.toFixed(1)} / ${goal} h`;
+      btn.setAttribute('aria-label', label);
+    }
+    btn.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation(); // keep the page from treating it as its own click
+      if (state.busy || !what(state)) return;
+      if (state.running) widget.pause(); else widget.start();
+    });
+    btn.addEventListener('mouseenter', paint);
+    widget.onChange(s => { state = s; paint(); });
+    return { host, btn };
+  }
+
   function createWidget(adapter) {
     let host, els, payload = null, busy = false, currentKey = null, status = null, ctx = {};
 
     const fmtHours = h => (h == null ? '—' : h.toFixed(1));
-    const fmtElapsed = ms => {
-      const m = Math.max(0, Math.floor(ms / 60000));
-      return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-    };
     const send = (m) => browser.runtime.sendMessage(m);
     const openPm = { label: 'Open PM', onClick: () => send({ type: 'PM_OPEN' }) };
     const goal = () => status?.goalHours || 6.5;
@@ -196,6 +263,7 @@
       els.box.addEventListener('mouseleave', () => scheduleHide(4000));
       els.dot.addEventListener('click', () => setMinimized(false));
       els.cancel.addEventListener('click', () => hideChooser());
+      window.addEventListener('resize', () => placeBox());
       document.documentElement.appendChild(host);
 
       // Typing in the panel's search box must not trigger the page's keyboard shortcuts
@@ -237,6 +305,16 @@
         els.full.classList.remove('hidden'); els.dot.classList.add('hidden'); els.box.classList.remove('min');
       }
       host.style.display = currentKey && (!c || hasContent()) ? '' : 'none';
+      placeBox(c);
+    }
+    // In compact mode the panel can open right under the page's own button (adapter.anchor).
+    function placeBox(c = compact()) {
+      const r = c && adapter.anchor?.()?.getBoundingClientRect();
+      const s = els.box.style;
+      if (!r || !r.width) { s.top = s.right = s.bottom = ''; return; }
+      s.top = `${Math.round(Math.max(8, r.bottom + 8))}px`;
+      s.right = `${Math.round(Math.max(8, Math.min(innerWidth - 308, innerWidth - r.right)))}px`;
+      s.bottom = 'auto';
     }
     // Confirmations close themselves in compact mode; errors and the picker stay until closed.
     function scheduleHide(ms = 9000) {
@@ -248,10 +326,13 @@
 
     const listeners = [];
     function emit() {
-      const state = { key: currentKey, busy, running: runningHere() };
+      const state = pageState();
       listeners.forEach(cb => { try { cb(state); } catch { /* page button gone */ } });
     }
-    function onChange(cb) { listeners.push(cb); cb({ key: currentKey, busy, running: runningHere() }); }
+    const pageState = () => ({
+      key: currentKey, busy, running: runningHere(), today: status?.todayHours ?? null, goal: goal(),
+    });
+    function onChange(cb) { listeners.push(cb); cb(pageState()); }
 
     function setMinimized(min, save = true) {
       els.full.classList.toggle('hidden', min);
@@ -281,7 +362,7 @@
     function renderMeta() {
       if (!els) return;
       els.meta.textContent = '';
-      if (!status) { els.meta.textContent = 'PM: checking…'; return; }
+      if (!status) { els.meta.textContent = 'PM: checking…'; emit(); return; }
       const today = status.todayHours;
       const line = document.createElement('div');
       line.append('Today ');
@@ -491,5 +572,5 @@
     return { sync, start, pause, refreshStatus, notify, onChange };
   }
 
-  globalThis.TimerWidget = { createWidget };
+  globalThis.TimerWidget = { createWidget, createButton };
 })();

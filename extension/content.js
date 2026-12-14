@@ -138,6 +138,92 @@
   placeCopy();
   setInterval(placeCopy, 1000);
 
+  // ── Timer button in the board's filter header ─────────────────
+  // The pill-shaped bar at the top of a board ends with: … bookmark, copy link, expand/contract.
+  // The timer goes between copy link and expand/contract. The bar redraws itself, so this runs
+  // every second. Pages without that bar (issue pages) keep the floating panel in the corner.
+  const CLICKABLE = 'button, a, [role="button"]';
+  const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+  const midY = r => r.top + r.height / 2;
+  const sameRow = (a, b) => Math.abs(midY(a) - midY(b)) < 14;
+
+  let timerBtn = null;               // { host, btn } from TimerWidget.createButton
+  let spot = null;                   // { link, toggle } the button was last placed between
+  let headerSeen = Date.now();       // last time the button was in the header (starts as a grace period)
+
+  function boardLinkButton() {
+    return [...document.querySelectorAll(CLICKABLE)].find(el =>
+      /^copy a link to this board/i.test((el.getAttribute('aria-label') || el.title || el.textContent || '').trim()) && shown(el)) || null;
+  }
+
+  // Expand/contract: the nearest control to the right of "copy link", on the same line.
+  function expandToggle(link) {
+    const l = link.getBoundingClientRect();
+    return [...document.querySelectorAll(CLICKABLE)]
+      .map(el => ({ el, r: el.getBoundingClientRect() }))
+      .filter(({ el, r }) => el !== link && !link.contains(el) && !el.contains(link) && shown(el)
+        && sameRow(r, l) && r.left >= l.right - 2 && r.left - l.right < 120)
+      .sort((a, b) => a.r.left - b.r.left)[0]?.el || null;
+  }
+
+  // Is the button visible, on the bar's line, right of "copy link" and left of expand/contract?
+  function sitsRight({ link, toggle }) {
+    const b = timerBtn.host.getBoundingClientRect(), l = link.getBoundingClientRect();
+    if (!b.width || !sameRow(b, l) || b.left < l.right - 1) return false;
+    return !toggle || b.right <= toggle.getBoundingClientRect().left + 1;
+  }
+
+  // Same size, colour and spacing as the copy-link button next to it.
+  function matchHeader({ link, toggle }, gap) {
+    const s = timerBtn.host.style;
+    const r = link.getBoundingClientRect();
+    s.setProperty('--size', `${Math.round(Math.max(22, Math.min(36, r.height)))}px`);
+    s.setProperty('--fg', getComputedStyle(link).color);
+    const icon = link.querySelector('svg, img, .aui-icon')?.getBoundingClientRect();
+    s.setProperty('--icon', `${Math.round(Math.max(14, Math.min(22, icon?.width || 16)))}px`);
+    s.margin = '0';
+    const b = timerBtn.host.getBoundingClientRect();
+    const fix = have => `${Math.max(0, Math.min(24, Math.round(gap - have)))}px`;
+    s.marginLeft = fix(b.left - r.right);
+    if (toggle) s.marginRight = fix(toggle.getBoundingClientRect().left - b.right);
+  }
+
+  function placeTimer() {
+    const link = boardLinkButton();
+    if (!link) return;
+    if (timerBtn?.host.isConnected && spot?.link === link && spot.toggle?.isConnected !== false && sitsRight(spot)) {
+      headerSeen = Date.now();
+      return;
+    }
+    if (!timerBtn) {
+      timerBtn = TimerWidget.createButton(widget, {
+        className: 'jira-time-helper-header',
+        what: s => s.key,
+        hint: 'Open a task to start its PM timer',
+        css: HEADER_CSS,
+      });
+    }
+    timerBtn.host.remove();
+    const next = { link, toggle: expandToggle(link) };
+    const gap = next.toggle ? next.toggle.getBoundingClientRect().left - link.getBoundingClientRect().right : 8;
+    // Beside expand/contract if it's part of the bar's line-up, else directly after copy link.
+    const tries = [next.toggle && (() => next.toggle.before(timerBtn.host)), () => link.after(timerBtn.host)].filter(Boolean);
+    for (const put of tries) {
+      put();
+      matchHeader(next, gap);
+      if (sitsRight(next)) { spot = next; headerSeen = Date.now(); return; }
+    }
+    timerBtn.host.remove(); // no clean spot: the floating panel comes back
+  }
+
+  const HEADER_CSS = `
+    :host { flex: none; }
+    button { background: transparent; border-radius: 6px; transition: background-color 120ms, color 120ms; }
+    button:hover:not(.off) { filter: none; background: color-mix(in srgb, currentColor 10%, transparent); }
+    svg { width: var(--icon, 16px); height: var(--icon, 16px); }
+    button.running { background: #28b04b; box-shadow: none; }
+    button.running:hover { background: #1f9a3f; }`;
+
   // ── The Start timer button (shared widget, lib/widget.js) ─────
   const widget = TimerWidget.createWidget({
     extraButton: {
@@ -156,6 +242,9 @@
     startMessage: (issue, opts) => ({ type: 'PM_START', issue, ...opts }),
     runningFor: (status, key) => status.running.find(r => JiraUrl.keysInNote(r.note).includes(key)),
     remember: issue => ({ type: 'jira', projectKey: issue?.projectKey }),
+    // Boards: the header button replaces the corner panel (a few seconds' grace while the bar draws).
+    compact: () => JiraUrl.isBoardUrl(location.href) && Date.now() - headerSeen < 5000,
+    anchor: () => (timerBtn?.host.isConnected ? timerBtn.host : null),
   });
 
   // Opened from the popup's end-of-day list with "▶": start the timer right away.
@@ -166,8 +255,12 @@
 
   browser.storage.local.get('showJiraButton').then(({ showJiraButton }) => {
     if (showJiraButton === false) return;
-    widget.sync();
-    setInterval(() => widget.sync(), 1000);
+    const tick = () => {
+      try { if (JiraUrl.isBoardUrl(location.href)) placeTimer(); } catch { /* corner panel takes over */ }
+      widget.sync();
+    };
+    tick();
+    setInterval(tick, 1000);
     // Keep "today" and the running timer fresh while the page is open. The background
     // caches PM's status for a few minutes, so this is cheap.
     setInterval(() => { if (document.visibilityState === 'visible') widget.refreshStatus(); }, 60 * 1000);
