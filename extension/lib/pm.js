@@ -5,6 +5,7 @@
 // - A time entry = project + note + a list of start/stop segments. Pressing an
 //   entry's Start button resumes it; with "Pause running" checked, PM pauses
 //   whatever else is running at the same time.
+// - Stop (unlike Pause) closes an entry for good: it stays on the page, read-only.
 // - Every button on the Timers page submits the WHOLE form to time.php (all notes,
 //   projects, users, billable flags). So we always replay the full form exactly
 //   as the browser would for a real click, and never post a partial form.
@@ -109,6 +110,24 @@
     return new Date(y, mo - 1, day, h, mi, se);
   }
 
+  // A stopped entry is read-only in PM: no note box, no buttons, and its title still has the
+  // "timerRunning" class. Its time counts towards today, but nothing can be done with it, so
+  // these are kept apart from the editable entries. Any row holding a start and a stop time
+  // counts as a segment, whatever columns sit around them.
+  function parseStopped(doc) {
+    return [...doc.querySelectorAll('table.timeEntry')]
+      .filter(box => !box.querySelector('textarea[name^="note_"]'))
+      .map(box => ({
+        id: (box.querySelector('[id^="show_project_"]')?.id || '').slice('show_project_'.length),
+        note: (box.querySelector('.timeEntryNoteText') || box.querySelector('.timeEntryNote'))?.textContent.trim() || '',
+        segments: [...box.querySelectorAll('tr')]
+          .filter(tr => !tr.querySelector('tr'))
+          .map(tr => [...tr.children].flatMap(td => td.textContent.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?/g) || []))
+          .filter(dates => dates.length >= 2)
+          .map(([start, stop]) => ({ start, stop })),
+      }));
+  }
+
   function parseTimers(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const form = [...doc.forms].find(f =>
@@ -153,7 +172,7 @@
       report[cells[0].replace(/:$/, '').toLowerCase()] = cells.slice(1).map(v => parseFloat(v) || 0);
     });
 
-    return { form, entries, report };
+    return { form, entries, stopped: parseStopped(doc), report };
   }
 
   // Serialises the form the way a browser does for a click on `submitter`.
@@ -295,8 +314,9 @@
       .filter(e => !e.note && e.segments.some(s => s.start.startsWith(localToday) || (s.stop || '').startsWith(localToday)))
       .map(e => ({ id: e.id, projectId: e.projectId, projectName: e.projectName, client: e.client, running: e.running, ...today(e) }));
     // Minutes logged today per Jira key, from notes ending in "(KEY-123)" or "(KEY-1, KEY-2)".
+    const counted = [...timers.entries, ...(timers.stopped || [])];
     const minutesByKey = {};
-    timers.entries.forEach(e => {
+    counted.forEach(e => {
       const keys = JiraUrl.keysInNote(e.note);
       if (!keys.length) return;
       const mins = today(e).minutes;
@@ -304,8 +324,8 @@
     });
 
     return {
-      // Every timer's time today (running ones up to now), billable or not.
-      todayHours: timers.entries.reduce((sum, e) => sum + today(e).minutes, 0) / 60,
+      // Every timer's time today (running ones up to now, stopped ones too), billable or not.
+      todayHours: counted.reduce((sum, e) => sum + today(e).minutes, 0) / 60,
       running,
       emptyNotesToday,
       minutesByKey,
