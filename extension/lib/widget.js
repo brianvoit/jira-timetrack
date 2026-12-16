@@ -550,6 +550,7 @@
 
     // Show when something is open, hide otherwise; Jira and Gmail change URLs without reloading.
     function sync() {
+      if (host && !host.isConnected) document.documentElement.appendChild(host); // Jira Cloud redraws the whole page on load
       const key = adapter.currentKey();
       if (els) els.extra.classList.toggle('hidden', !adapter.extraButton?.visible?.());
       if (key === currentKey) { updateVisibility(); return; }
