@@ -1,6 +1,6 @@
 # Jira Time Helper
 
-A Firefox extension that starts the right **pm.plaudit.com** timer from a Jira ticket, with an AI-written note (Gemini or Claude) in the format:
+A Firefox, Chrome and Edge extension that starts the right **pm.plaudit.com** timer from a Jira ticket, with an AI-written note (Gemini or Claude) in the format:
 
 ```
 Description of work done (TICKET-123)
@@ -42,6 +42,10 @@ jira-timetrack/
 │   └── icons/
 │       ├── icon48.png
 │       └── icon96.png
+├── chrome/                   # Chrome/Edge only: service worker, offscreen page, API shims
+├── scripts/
+│   ├── build-chrome.mjs      # extension/ + chrome/ → dist/chrome and a zip (Manifest V3)
+│   └── publish-chrome.mjs    # uploads the zip to the Chrome Web Store (used by CI)
 ├── updates.json              # Auto-updated by CI — Firefox polls this for updates
 └── README.md
 ```
@@ -61,6 +65,26 @@ Go to **GitHub → Settings → Secrets and variables → Actions** and add:
 
 `GITHUB_TOKEN` is provided automatically by GitHub Actions — no setup needed.
 
+### 2. Chrome Web Store (Chrome and Edge)
+
+Edge installs and updates from the Chrome Web Store too, so one listing covers both. Until this is
+set up, releases still attach `jira-time-helper-chrome.zip` and skip the store.
+
+1. Register at the [Developer Dashboard](https://chrome.google.com/webstore/devconsole) (one-time fee;
+   2-step verification required).
+2. Run `node scripts/build-chrome.mjs` and upload `dist/jira-time-helper-chrome.zip` by hand. Fill in the
+   Store listing and Privacy tabs, set visibility to **Unlisted**, and publish. The API can't create an item.
+3. In [Google Cloud](https://console.cloud.google.com), enable the **Chrome Web Store API**, create a
+   **service account** (no roles needed) and a JSON key for it. Add its email under **Account** in the
+   Developer Dashboard.
+4. Add these GitHub secrets:
+
+| Secret name           | Value |
+|-----------------------|-------|
+| `CWS_SERVICE_ACCOUNT` | The whole JSON key file |
+| `CWS_PUBLISHER_ID`    | Developer Dashboard → Publisher → Settings |
+| `CWS_EXTENSION_ID`    | The item's 32-character ID |
+
 ---
 
 ## Releasing a New Version
@@ -69,6 +93,8 @@ Every release is triggered by pushing a **version tag**. The workflow will:
 1. Sign the extension via Mozilla AMO
 2. Create a GitHub Release with the signed `.xpi` attached
 3. Automatically update `updates.json` so existing installs update silently
+4. Build the Chrome/Edge version, attach its zip, and submit it to the Chrome Web Store. Google reviews
+   each version, so Chrome and Edge can get it later than Firefox.
 
 ### Steps
 
@@ -145,3 +171,14 @@ To test locally without releasing:
 3. Select `extension/manifest.json`
 
 Changes to files take effect after clicking **Reload** in `about:debugging`.
+
+### Chrome / Edge
+
+1. `node scripts/build-chrome.mjs`
+2. Open `chrome://extensions` (or `edge://extensions`) → turn on **Developer mode** → **Load unpacked** → `dist/chrome`
+
+Rebuild and click the reload icon on the extension's card after changes. Edit `extension/`, never `dist/`.
+
+How it differs from Firefox: Chrome's background is a service worker without a DOM, so `background.js` runs in
+an offscreen page (`chrome/offscreen.html`) and `chrome/sw.js` relays browser events and API calls to it. It
+runs only on `jira.plaudit.com` and `*.atlassian.net` (`JIRA_SITES` in `scripts/build-chrome.mjs`).

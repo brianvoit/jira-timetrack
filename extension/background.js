@@ -530,7 +530,7 @@ async function autoPauseCheck() {
       `${(after.todayHours || 0).toFixed(1)} h logged today.`);
     paused.forEach(p => {
       if (p.overnight) parts.push(`It had been running since ${new Date(p.r.startedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} — trim the extra time in PM.`);
-      else if (now - p.due > 10 * 60 * 1000) parts.push(`It ran ${formatElapsed(now - p.due)} past ${fmtClock(p.due)} while Firefox was closed or asleep — trim that in PM.`);
+      else if (now - p.due > 10 * 60 * 1000) parts.push(`It ran ${formatElapsed(now - p.due)} past ${fmtClock(p.due)} while the browser was closed or asleep — trim that in PM.`);
     });
   }
   filled.forEach(f => parts.push(`Note added: ${f.note}`));

@@ -234,6 +234,7 @@ async function scrape({ regenerate = false } = {}) {
     try {
       await browser.tabs.executeScript(tab.id, { file: 'lib/jira.js' });
       await browser.tabs.executeScript(tab.id, { file: 'lib/widget.js' });
+      await browser.tabs.executeScript(tab.id, { file: 'lib/jira-copy.js' });
       await browser.tabs.executeScript(tab.id, { file: 'content.js' });
       data = await browser.tabs.sendMessage(tab.id, { type: 'SCRAPE_JIRA' });
     } catch { showError('Could not read the page. Try refreshing.'); return; }
@@ -522,6 +523,9 @@ function compareVersions(a, b) {
   }
   return 0;
 }
+
+// Chrome and Edge update from the Chrome Web Store, so the button is Firefox-only.
+if (!browser.runtime.getManifest().browser_specific_settings) btnCheckUpdate.style.display = 'none';
 
 btnCheckUpdate.addEventListener('click', async () => {
   btnCheckUpdate.disabled = true;

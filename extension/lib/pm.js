@@ -41,6 +41,7 @@
   async function tabFetch(url, init) {
     const tabs = await browser.tabs.query({ url: `${ORIGIN}/*` });
     if (!tabs.length) return null;
+    if (globalThis.fetchInTab) return globalThis.fetchInTab(tabs[0].id, url, init); // Chrome/Edge
     const code = `(async () => {
       const r = await content.fetch(${JSON.stringify(url)},
         Object.assign({ credentials: 'include' }, ${JSON.stringify(init || {})}));
